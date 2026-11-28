@@ -711,7 +711,8 @@ void VehicleController::update() {
     }
 
     // ── Horn (TRUCK) / Bell (LOCOMOTIVE) ──
-    bool hornActive = !isLoco && horn_button.rk.state;
+    // custom (thewetty): horn works in locomotive mode too, alongside the bell
+    bool hornActive = horn_button.rk.state;
     if (hornActive != s_hornPrev) {
         s_engine->triggerHorn(hornActive);
         Serial.printf("[EVENT] Horn -> %s\n", hornActive ? "ON" : "OFF");
