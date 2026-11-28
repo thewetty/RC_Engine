@@ -264,24 +264,21 @@ void HardwareInit::latchPower(uint16_t bootLatchS) {
     s_buttonClicked = false;
 
     bool btnPressed = (digitalRead(btnGpio) == HIGH) ^ btnInv;
-#if defined(TRACKLINK_V3)
-    // custom (thewetty): on TrackLink V3 the separate ON button is not seen on
-    // POWER_BUTTON at boot, so a battery power-on looked like a USB boot
-    // (charge-only mode, Bluetooth off). Tell them apart by supply voltage:
-    // the USB rail reads ~4.6 V, a 1S Li-ion cell 4.2 V or less.
-    bool batteryBoot = false;
-    if (!btnPressed && Board::isValid(POWER::VOLTAGE_SENS)) {
-        float v = analogReadMilliVolts(Board::toGpio(POWER::VOLTAGE_SENS)) / 1000.0f
-                  * (POWER::VOLTAGE_DIV_R_HIGH + POWER::VOLTAGE_DIV_R_LOW) / POWER::VOLTAGE_DIV_R_LOW;
-        batteryBoot = (v > 2.8f && v < 4.35f);
-    }
-#else
-    const bool batteryBoot = false;
-#endif
     if (!btnPressed) {
         digitalWrite(pwrGpio, pwrInv ? LOW : HIGH);
         s_powerLatched = true;
-        s_isUsbBoot = !batteryBoot;  // custom (thewetty)
+        s_isUsbBoot = true;
+#if defined(TRACKLINK_V3)
+        // custom (thewetty): EN is already latched HIGH above, so the board stays
+        // powered after a short ON press; only now measure the supply to tell a
+        // battery power-on from a USB boot (USB rail ~4.6 V, 1S Li-ion <= 4.2 V).
+        // A battery power-on goes straight to operational mode (Bluetooth on).
+        if (Board::isValid(POWER::VOLTAGE_SENS)) {
+            float v = analogReadMilliVolts(Board::toGpio(POWER::VOLTAGE_SENS)) / 1000.0f
+                      * (POWER::VOLTAGE_DIV_R_HIGH + POWER::VOLTAGE_DIV_R_LOW) / POWER::VOLTAGE_DIV_R_LOW;
+            if (v > 2.8f && v < 4.35f) s_isUsbBoot = false;
+        }
+#endif
         Serial.println("[HardwareInit] Power latched via USB boot");
         return;
     }
