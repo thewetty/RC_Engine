@@ -9,6 +9,7 @@
 #include <RcEngineSound.h>
 #include <VehicleProfile.h>
 #include <AudioOutput.h>
+#include <LittleFS.h>
 
 RcEngineSound engine;
 VehicleProfile profile;
@@ -248,7 +249,7 @@ static void stopOperationalStackToCharging() {
     }
 }
 
-static bool reloadConfigs() {
+static bool reloadConfigs(bool forceSounds = false) {
     Serial.println("\n── Reloading Configs ──");
     UiLogger::clear();
 
@@ -286,12 +287,26 @@ static bool reloadConfigs() {
     bool hasSoundHardware = Board::hasAudio() && hwConfig.sound.configured;
     bool hasSoundAssets = false;
 
-    if (hasSoundHardware && (nameChanged || !wasConfigured)) {
+    // custom (thewetty): forceSounds reloads samples even when the vehicle name
+    // is unchanged (e.g. a new horn); audio is paused while PSRAM buffers swap.
+    bool reloadSounds = nameChanged || !wasConfigured || forceSounds;
+    bool pausedAudio = false;
+    if (reloadSounds && s_audioStarted) {
+        AudioOutput::stop();
+        delay(50);
+        pausedAudio = true;
+    }
+
+    if (hasSoundHardware && reloadSounds) {
         hasSoundAssets = ConfigParser::loadSounds(profile.config, profile.sounds);
     }
 
-    if (nameChanged || !wasConfigured) {
+    if (reloadSounds) {
         engine.begin(profile.sounds, profile.config);
+    }
+
+    if (pausedAudio) {
+        AudioOutput::start();
     }
 
     if (hasSoundHardware && (hasSoundAssets || s_audioStarted)) {
@@ -444,5 +459,17 @@ void loop() {
     if (s_configReloadPending) {
         s_configReloadPending = false;
         reloadConfigs();
+    }
+
+    // custom (thewetty): uploads over Bluetooth don't fire the FS callback, so
+    // the Home Assistant integration drops /reload.flag after changing sounds.
+    static uint32_t s_lastFlagCheck = 0;
+    if (s_operationalMode && millis() - s_lastFlagCheck >= 1000) {
+        s_lastFlagCheck = millis();
+        if (LittleFS.exists("/reload.flag")) {
+            LittleFS.remove("/reload.flag");
+            Serial.println("[MAIN] /reload.flag -> reloading configs and sounds");
+            reloadConfigs(true);
+        }
     }
 }
